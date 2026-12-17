@@ -20,7 +20,7 @@ SamplerState SampleType : register(s0);
 cbuffer LightBuffer : register(b0) // sends to buffer
 {
 	float4 lightColor;
-	float3 lightDirection;
+	float3 lightPosition;
 	float lightPadding;
 };
 
@@ -100,21 +100,37 @@ float3 F_Schlick(float cosTheta, float3 F0)
 // Shadow calculation using PCF (Percentage Closer Filtering)
 float SampleShadow(float4 lightViewPos)
 {
-    float2 projCoord;
-    projCoord.x =  lightViewPos.x / lightViewPos.w / 2.0f + 0.5f;
-    projCoord.y = -lightViewPos.y / lightViewPos.w / 2.0f + 0.5f;
+    float3 projCoord;
+    projCoord.xy = float2(
+        lightViewPos.x / lightViewPos.w / 2.0f + 0.5f,
+        -lightViewPos.y / lightViewPos.w / 2.0f + 0.5f);
+    projCoord.z = lightViewPos.z / lightViewPos.w;
 
-    // Outside light frustum = fully lit
-    if (saturate(projCoord.x) != projCoord.x ||
-        saturate(projCoord.y) != projCoord.y)
+    // Outside the light frustum is lit. The map stores standard D3D depth in [0, 1].
+    if (lightViewPos.w <= 0.0f || any(projCoord < 0.0f) || any(projCoord > 1.0f))
     {
         return 1.0f;
     }
 
-    float shadowDepth = shadowMapTexture.Sample(ShadowSampler, projCoord).r;
-    float lightDepth  = lightViewPos.z / lightViewPos.w - shadowBias;
+    uint mapWidth, mapHeight;
+    shadowMapTexture.GetDimensions(mapWidth, mapHeight);
+    float2 texelSize = 1.0f / float2(mapWidth, mapHeight);
+    float visibility = 0.0f;
+    float lightDepth = projCoord.z - shadowBias;
 
-    return (lightDepth < shadowDepth) ? 1.0f : 0.0f;
+    [unroll]
+    for (int y = -1; y <= 1; ++y)
+    {
+        [unroll]
+        for (int x = -1; x <= 1; ++x)
+        {
+            float2 sampleCoord = projCoord.xy + float2(x, y) * texelSize;
+            float shadowDepth = shadowMapTexture.SampleLevel(ShadowSampler, sampleCoord, 0).r;
+            visibility += (lightDepth <= shadowDepth) ? 1.0f : 0.0f;
+        }
+    }
+
+    return visibility / 9.0f;
 }
 
 
@@ -145,6 +161,8 @@ float4 PBRPixelShader(PixelInputType input) : SV_TARGET
 	float NdotL;
 	float3 colour;
 	float3 ambient;
+	float lightDistance;
+	float attenuation;
 	
 	float shadow;
 
@@ -189,14 +207,16 @@ float4 PBRPixelShader(PixelInputType input) : SV_TARGET
 	bumpMap = (bumpMap * 2.0f) - 1.0f;
 
 	// Calculate the perturbed normal from the normal map data.
-	bumpNormal = input.normal + bumpMap.x * input.tangent + bumpMap.y * input.binormal;
+	bumpNormal = bumpMap.x * input.tangent + bumpMap.y * input.binormal + bumpMap.z * input.normal;
 	bumpNormal = normalize(bumpNormal);
 
 	// Setup PBR vectors.
 	N = bumpNormal;
 	V = normalize(input.viewDirection);
-	L = normalize(-lightDirection);
+	L = normalize(lightPosition - input.worldPos);
 	H = normalize(V + L);
+	lightDistance = length(lightPosition - input.worldPos);
+	attenuation = 1.0f / (1.0f + 0.005f * lightDistance + 0.00005f * lightDistance * lightDistance);
 
 	// Calculate base reflectivity (F0).
 	// used 0.04 for non-metals, and lerp to albedo for metals
@@ -232,7 +252,7 @@ float4 PBRPixelShader(PixelInputType input) : SV_TARGET
 	NdotL = NdotL * shadow;
 
 	// Then the rest stays the same:
-	colour = (diffuse + specular) * lightColor.rgb * NdotL;
+	colour = (diffuse + specular) * lightColor.rgb * NdotL * attenuation;
 	ambient = 0.03 * albedo * ao;
 	colour = pow(ambient + colour, 1.0 / 2.2);
 

@@ -38,7 +38,7 @@ private:
 	struct LightBufferType
 	{
 		XMFLOAT4 lightColor;
-		XMFLOAT3 lightDirection;
+		XMFLOAT3 lightPosition;
 		float padding;
 	};
 

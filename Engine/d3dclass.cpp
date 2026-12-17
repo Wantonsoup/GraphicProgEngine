@@ -15,6 +15,12 @@ D3DClass::D3DClass()
 	m_depthStencilDisabledState = 0;
 	m_depthStencilView = 0;
 	m_rasterState = 0;
+	m_gpuDisjointQuery = 0;
+	m_gpuStartQuery = 0;
+	m_gpuEndQuery = 0;
+	m_gpuQueryActive = false;
+	m_gpuQueryPending = false;
+	m_gpuFrameTimeMs = -1.0f;
 }
 
 
@@ -226,6 +232,27 @@ bool D3DClass::Initialize(int screenWidth, int screenHeight, bool vsync, HWND hw
 		return false;
 	}
 
+	// Create optional timestamp queries for non-blocking GPU frame timing.
+	D3D11_QUERY_DESC queryDesc;
+	ZeroMemory(&queryDesc, sizeof(queryDesc));
+	queryDesc.Query = D3D11_QUERY_TIMESTAMP_DISJOINT;
+	HRESULT queryResult = m_device->CreateQuery(&queryDesc, &m_gpuDisjointQuery);
+	if (SUCCEEDED(queryResult))
+	{
+		queryDesc.Query = D3D11_QUERY_TIMESTAMP;
+		queryResult = m_device->CreateQuery(&queryDesc, &m_gpuStartQuery);
+		if (SUCCEEDED(queryResult))
+		{
+			queryResult = m_device->CreateQuery(&queryDesc, &m_gpuEndQuery);
+		}
+	}
+	if (FAILED(queryResult))
+	{
+		if (m_gpuDisjointQuery) { m_gpuDisjointQuery->Release(); m_gpuDisjointQuery = 0; }
+		if (m_gpuStartQuery) { m_gpuStartQuery->Release(); m_gpuStartQuery = 0; }
+		if (m_gpuEndQuery) { m_gpuEndQuery->Release(); m_gpuEndQuery = 0; }
+	}
+
 	// Get the pointer to the back buffer.
 	result = m_swapChain->GetBuffer(0, __uuidof(ID3D11Texture2D), (LPVOID*)&backBufferPtr);
 	if(FAILED(result))
@@ -402,6 +429,10 @@ void D3DClass::Shutdown()
 		m_swapChain->SetFullscreenState(false, NULL);
 	}
 
+	if (m_gpuEndQuery) { m_gpuEndQuery->Release(); m_gpuEndQuery = 0; }
+	if (m_gpuStartQuery) { m_gpuStartQuery->Release(); m_gpuStartQuery = 0; }
+	if (m_gpuDisjointQuery) { m_gpuDisjointQuery->Release(); m_gpuDisjointQuery = 0; }
+
 	if(m_rasterState)
 	{
 		m_rasterState->Release();
@@ -496,6 +527,60 @@ void D3DClass::EndScene()
 	}
 	
 	return;
+}
+
+void D3DClass::BeginGpuFrame()
+{
+	if (!m_gpuDisjointQuery || !m_gpuStartQuery || !m_gpuEndQuery || m_gpuQueryActive)
+	{
+		return;
+	}
+
+	if (m_gpuQueryPending)
+	{
+		D3D11_QUERY_DATA_TIMESTAMP_DISJOINT disjointData;
+		UINT64 startTimestamp = 0;
+		UINT64 endTimestamp = 0;
+		const UINT getDataFlags = D3D11_ASYNC_GETDATA_DONOTFLUSH;
+
+		HRESULT disjointResult = m_deviceContext->GetData(m_gpuDisjointQuery, &disjointData, sizeof(disjointData), getDataFlags);
+		if (disjointResult == S_OK)
+		{
+			HRESULT startResult = m_deviceContext->GetData(m_gpuStartQuery, &startTimestamp, sizeof(startTimestamp), getDataFlags);
+			HRESULT endResult = m_deviceContext->GetData(m_gpuEndQuery, &endTimestamp, sizeof(endTimestamp), getDataFlags);
+			if (startResult == S_OK && endResult == S_OK)
+			{
+				if (!disjointData.Disjoint && disjointData.Frequency > 0)
+				{
+					m_gpuFrameTimeMs = (float)((double)(endTimestamp - startTimestamp) * 1000.0 / (double)disjointData.Frequency);
+				}
+				m_gpuQueryPending = false;
+			}
+		}
+	}
+
+	if (!m_gpuQueryPending)
+	{
+		m_deviceContext->Begin(m_gpuDisjointQuery);
+		m_deviceContext->End(m_gpuStartQuery);
+		m_gpuQueryActive = true;
+	}
+}
+
+void D3DClass::EndGpuFrame()
+{
+	if (m_gpuQueryActive)
+	{
+		m_deviceContext->End(m_gpuEndQuery);
+		m_deviceContext->End(m_gpuDisjointQuery);
+		m_gpuQueryActive = false;
+		m_gpuQueryPending = true;
+	}
+}
+
+float D3DClass::GetGpuFrameTimeMs() const
+{
+	return m_gpuFrameTimeMs;
 }
 
 

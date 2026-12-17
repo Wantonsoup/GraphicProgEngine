@@ -59,14 +59,14 @@ bool PBRShaderClass::Render(ID3D11DeviceContext* deviceContext, int indexCount, 
 	const XMMATRIX& projectionMatrix, ID3D11ShaderResourceView* albedoTexture, ID3D11ShaderResourceView* normalMapTexture,
 	ID3D11ShaderResourceView* metallicTexture, ID3D11ShaderResourceView* roughnessTexture, ID3D11ShaderResourceView* aoTexture, ID3D11ShaderResourceView* shadowTexture,
 	const XMMATRIX& lightViewMatrix, const XMMATRIX& lightProjectionMatrix,
-	XMFLOAT3 lightDirection, XMFLOAT4 lightColor, XMFLOAT3 cameraPosition, int debugMode)
+	XMFLOAT3 lightPosition, XMFLOAT4 lightColor, XMFLOAT3 cameraPosition, int debugMode)
 {
 	bool result;
 
 
 	// Set the shader parameters that it will use for rendering.
 	result = SetShaderParameters(deviceContext, worldMatrix, viewMatrix, projectionMatrix, albedoTexture, normalMapTexture,
-		metallicTexture, roughnessTexture, aoTexture, shadowTexture, lightViewMatrix, lightProjectionMatrix, lightDirection, lightColor, cameraPosition, debugMode);
+		metallicTexture, roughnessTexture, aoTexture, shadowTexture, lightViewMatrix, lightProjectionMatrix, lightPosition, lightColor, cameraPosition, debugMode);
 	if (!result)
 	{
 		return false;
@@ -453,7 +453,7 @@ bool PBRShaderClass::SetShaderParameters(ID3D11DeviceContext* deviceContext, con
 	ID3D11ShaderResourceView* aoTexture,
 	ID3D11ShaderResourceView* shadowTexture,
 	const XMMATRIX& lightViewMatrix, const XMMATRIX& lightProjectionMatrix,
-	XMFLOAT3 lightDirection, XMFLOAT4 lightColor, XMFLOAT3 cameraPosition, int debugMode)
+	XMFLOAT3 lightPosition, XMFLOAT4 lightColor, XMFLOAT3 cameraPosition, int debugMode)
 {
 	HRESULT result;
 	D3D11_MAPPED_SUBRESOURCE mappedResource;
@@ -532,7 +532,7 @@ bool PBRShaderClass::SetShaderParameters(ID3D11DeviceContext* deviceContext, con
 
 	// Copy the lighting variables into the constant buffer.
 	dataPtr3->lightColor = lightColor;
-	dataPtr3->lightDirection = lightDirection;
+	dataPtr3->lightPosition = lightPosition;
 	dataPtr3->padding = 0.0f;
 
 	// Unlock the constant buffer.
@@ -621,7 +621,7 @@ bool PBRShaderClass::RenderInstanced(
 	ID3D11ShaderResourceView* shadowMapTexture,
 	XMMATRIX lightViewMatrix,
 	XMMATRIX lightProjectionMatrix,
-	XMFLOAT3 lightDirection,
+	XMFLOAT3 lightPosition,
 	XMFLOAT4 diffuseColor,
 	XMFLOAT3 cameraPosition,
 	int debugMode)
@@ -641,7 +641,7 @@ bool PBRShaderClass::RenderInstanced(
 		shadowMapTexture,
 		lightViewMatrix,
 		lightProjectionMatrix,
-		lightDirection,
+		lightPosition,
 		diffuseColor,
 		cameraPosition,
 		debugMode

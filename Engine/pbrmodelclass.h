@@ -84,6 +84,7 @@ public:
 
 	int GetInstanceCount();
 	int GetIndexCount();
+	float GetBoundingRadius();
 	ID3D11ShaderResourceView* GetAlbedoTexture();
 	ID3D11ShaderResourceView* GetNormalMapTexture();
 	ID3D11ShaderResourceView* GetMetallicTexture();
@@ -114,6 +115,7 @@ private:
 	ID3D11Buffer* m_instanceBuffer;
 	int m_vertexCount, m_indexCount;
 	int m_instanceCount;
+	float m_boundingRadius;
 	ModelType* m_model;
 	TextureClass* m_AlbedoTexture;
 	TextureClass* m_NormalMapTexture;

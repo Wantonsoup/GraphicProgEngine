@@ -2,6 +2,7 @@
 // Filename: pbrmodelclass.cpp
 ////////////////////////////////////////////////////////////////////////////////
 #include "pbrmodelclass.h"
+#include <cmath>
 
 
 PBRModelClass::PBRModelClass()
@@ -12,6 +13,7 @@ PBRModelClass::PBRModelClass()
 	m_vertexCount = 0;
 	m_indexCount = 0;
 	m_instanceCount = 0;
+	m_boundingRadius = 0.0f;
 	m_model = 0;
 	m_AlbedoTexture = 0;
 	m_NormalMapTexture = 0;
@@ -177,6 +179,11 @@ int PBRModelClass::GetInstanceCount()
 int PBRModelClass::GetIndexCount()
 {
 	return m_indexCount;
+}
+
+float PBRModelClass::GetBoundingRadius()
+{
+	return m_boundingRadius;
 }
 
 
@@ -584,6 +591,8 @@ bool PBRModelClass::LoadModel(char* filename)
 		fin >> m_model[i].x >> m_model[i].y >> m_model[i].z;
 		fin >> m_model[i].tu >> m_model[i].tv;
 		fin >> m_model[i].nx >> m_model[i].ny >> m_model[i].nz;
+		float radiusSquared = m_model[i].x * m_model[i].x + m_model[i].y * m_model[i].y + m_model[i].z * m_model[i].z;
+		m_boundingRadius = max(m_boundingRadius, sqrtf(radiusSquared));
 	}
 
 	// Close the model file.
@@ -642,6 +651,8 @@ bool PBRModelClass::LoadObjModel(ID3D11Device* device, char* filename, WCHAR* al
 					attrib.vertices[3 * v_idx + 1],
 					attrib.vertices[3 * v_idx + 2]
 				);
+				float radiusSquared = vertex.position.x * vertex.position.x + vertex.position.y * vertex.position.y + vertex.position.z * vertex.position.z;
+				m_boundingRadius = max(m_boundingRadius, sqrtf(radiusSquared));
 
 				if (idx.texcoord_index >= 0)
 				{

@@ -40,7 +40,7 @@ bool RenderTextureClass::Initialize(ID3D11Device* device, int textureWidth, int 
 	{
 	case 1:
 	{
-		textureFormat = DXGI_FORMAT_R8G8B8A8_UNORM;
+		textureFormat = DXGI_FORMAT_R32_FLOAT;
 		break;
 	}
 	default:

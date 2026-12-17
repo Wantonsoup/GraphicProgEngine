@@ -39,7 +39,7 @@ const float SCREEN_NEAR = 0.1f; // increase near plane to reduce shadow acne
 
 
 // Shadow map depth bias — tweak if you see shadow acne or peter-panning.
-const float shadow_bias = 0.00001f;
+const float shadow_bias = 0.00022f;
 
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -83,6 +83,8 @@ struct ScenePBRModel
 	bool		   castsShadow;
 	bool	       useFrustumCulling;
 	bool		   useInstancing;
+	XMFLOAT3 instanceAreaCenter;
+	XMFLOAT2 instanceAreaSize;
 };
 
 
@@ -105,6 +107,8 @@ private:
 	//Xu
 	bool HandleMovementInput(float);
 	bool UpdateFPS();
+	void RecordDraw(unsigned int indexCount, unsigned int instanceCount);
+	void RecordCpuFrameTime();
 
 	bool RenderDepthToTexture(); // pass 1: built shadow map
 	bool Render(); // pass 2: render scene
@@ -128,6 +132,11 @@ private:
 
 	int m_previousFps;
 	int m_renderCount;
+	unsigned long long m_drawCalls;
+	unsigned long long m_triangleCount;
+	float m_cpuFrameTimeMs;
+	long long m_cpuFrequency;
+	long long m_cpuFrameStartTicks;
 	// Shadow map render target
 	RenderTextureClass* m_ShadowMap;
 

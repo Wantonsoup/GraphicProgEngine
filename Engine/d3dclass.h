@@ -39,6 +39,9 @@ public:
 	
 	void BeginScene(float, float, float, float);
 	void EndScene();
+	void BeginGpuFrame();
+	void EndGpuFrame();
+	float GetGpuFrameTimeMs() const;
 
 	ID3D11Device* GetDevice();
 	ID3D11DeviceContext* GetDeviceContext();
@@ -70,6 +73,12 @@ private:
 	ID3D11DepthStencilState* m_depthStencilDisabledState;
 	ID3D11DepthStencilView* m_depthStencilView;
 	ID3D11RasterizerState* m_rasterState;
+	ID3D11Query* m_gpuDisjointQuery;
+	ID3D11Query* m_gpuStartQuery;
+	ID3D11Query* m_gpuEndQuery;
+	bool m_gpuQueryActive;
+	bool m_gpuQueryPending;
+	float m_gpuFrameTimeMs;
 	D3D11_VIEWPORT m_viewport;
 
 	XMMATRIX m_projectionMatrix;

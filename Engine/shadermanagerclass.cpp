@@ -278,7 +278,7 @@ bool ShaderManagerClass::RenderPBRShader(ID3D11DeviceContext* deviceContext, int
 	ID3D11ShaderResourceView* aoTexture,
 	ID3D11ShaderResourceView* shadowTexture,
 	const XMMATRIX& lightViewMatrix, const XMMATRIX& lightProjectionMatrix,
-	XMFLOAT3 lightDirection, XMFLOAT4 lightColor, XMFLOAT3 cameraPosition, int debugMode)
+	XMFLOAT3 lightPosition, XMFLOAT4 lightColor, XMFLOAT3 cameraPosition, int debugMode)
 {
 	bool result;
 
@@ -288,7 +288,7 @@ bool ShaderManagerClass::RenderPBRShader(ID3D11DeviceContext* deviceContext, int
 								albedoTexture, normalMapTexture, metallicTexture, roughnessTexture, aoTexture,
 								shadowTexture,	
 								lightViewMatrix, lightProjectionMatrix,
-								lightDirection, lightColor, cameraPosition, debugMode);
+								lightPosition, lightColor, cameraPosition, debugMode);
 	if(!result)
 	{
 		return false;
@@ -298,9 +298,9 @@ bool ShaderManagerClass::RenderPBRShader(ID3D11DeviceContext* deviceContext, int
 }
 
 bool ShaderManagerClass::RenderPBRShaderInstanced(ID3D11DeviceContext* deviceContext,int indexCount,int instanceCount,XMMATRIX worldMatrix,XMMATRIX viewMatrix,XMMATRIX projectionMatrix,ID3D11ShaderResourceView* albedoTexture,ID3D11ShaderResourceView* normalTexture,
-	ID3D11ShaderResourceView* metallicTexture,ID3D11ShaderResourceView* roughnessTexture,ID3D11ShaderResourceView* aoTexture,ID3D11ShaderResourceView* shadowMapTexture,XMMATRIX lightViewMatrix,XMMATRIX lightProjectionMatrix,XMFLOAT3 lightDirection,XMFLOAT4 diffuseColor,XMFLOAT3 cameraPosition,int debugMode)
+	ID3D11ShaderResourceView* metallicTexture,ID3D11ShaderResourceView* roughnessTexture,ID3D11ShaderResourceView* aoTexture,ID3D11ShaderResourceView* shadowMapTexture,XMMATRIX lightViewMatrix,XMMATRIX lightProjectionMatrix,XMFLOAT3 lightPosition,XMFLOAT4 diffuseColor,XMFLOAT3 cameraPosition,int debugMode)
 {
-	return m_PBRShader->RenderInstanced(deviceContext,indexCount,instanceCount,worldMatrix,viewMatrix,projectionMatrix,albedoTexture,normalTexture,metallicTexture,roughnessTexture,aoTexture,shadowMapTexture,lightViewMatrix,lightProjectionMatrix,lightDirection,diffuseColor,cameraPosition,debugMode);
+	return m_PBRShader->RenderInstanced(deviceContext,indexCount,instanceCount,worldMatrix,viewMatrix,projectionMatrix,albedoTexture,normalTexture,metallicTexture,roughnessTexture,aoTexture,shadowMapTexture,lightViewMatrix,lightProjectionMatrix,lightPosition,diffuseColor,cameraPosition,debugMode);
 }
 
 bool ShaderManagerClass::RenderShadowShader(ID3D11DeviceContext* deviceContext, int indexCount, XMMATRIX worldMatrix, XMMATRIX viewMatrix, XMMATRIX projectionMatrix, XMMATRIX lightViewMatrix, 

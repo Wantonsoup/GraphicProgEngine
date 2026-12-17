@@ -2,6 +2,7 @@
 // Filename: graphicsclass.cpp
 ////////////////////////////////////////////////////////////////////////////////
 #include "graphicsclass.h"
+#include <cmath>
 
 
 GraphicsClass::GraphicsClass()
@@ -24,6 +25,11 @@ GraphicsClass::GraphicsClass()
 	m_hwnd = 0;
 	m_previousFps = -1;
 	m_renderCount = 0;
+	m_drawCalls = 0;
+	m_triangleCount = 0;
+	m_cpuFrameTimeMs = 0.0f;
+	m_cpuFrequency = 0;
+	m_cpuFrameStartTicks = 0;
 }
 
 
@@ -35,6 +41,14 @@ GraphicsClass::~GraphicsClass()
 bool GraphicsClass::Initialize(HINSTANCE hinstance, HWND hwnd, int screenWidth, int screenHeight)
 {
 	m_hwnd = hwnd;
+	m_drawCalls = 0;
+	m_triangleCount = 0;
+	m_cpuFrameTimeMs = 0.0f;
+	LARGE_INTEGER cpuFrequency;
+	if (QueryPerformanceFrequency(&cpuFrequency))
+	{
+		m_cpuFrequency = cpuFrequency.QuadPart;
+	}
 
 	bool result;
 
@@ -178,7 +192,7 @@ bool GraphicsClass::Initialize(HINSTANCE hinstance, HWND hwnd, int screenWidth, 
 	}
 
 	//Initialize the shadow map object.
-	result = m_ShadowMap->Initialize(m_D3D->GetDevice(), screenWidth, screenHeight, SCREEN_DEPTH, SCREEN_NEAR, 1);
+	result = m_ShadowMap->Initialize(m_D3D->GetDevice(), 2048, 2048, 500.0f, 1.0f, 1);
 	if(!result)
 	{
 		MessageBox(hwnd, L"Could not initialize the shadow map render texture.", L"Error", MB_OK);
@@ -336,7 +350,7 @@ bool GraphicsClass::Initialize(HINSTANCE hinstance, HWND hwnd, int screenWidth, 
 		0.0f,				  // rotation speed
 		{ 0.0f, 1.0f, 0.0f }, // rotation axis
 		true,				  // castsShadow = true
-		false,				  // useFrustumCulling = true
+		true,				  // useFrustumCulling = true
 		true,				  // useInstancing = true
 		300,
 		{ 0.0f, 0.0f, 0.0f }, // instanceAreaCenter
@@ -356,7 +370,7 @@ bool GraphicsClass::Initialize(HINSTANCE hinstance, HWND hwnd, int screenWidth, 
 		0.0f,				  // rotation speed
 		{ 0.0f, 1.0f, 0.0f }, // rotation axis
 		true,				  // castsShadow = true
-		false,				  // useFrustumCulling = true
+		true,				  // useFrustumCulling = true
 		true,				  // useInstancing = true
 		600,
 		{ 0.0f, 0.0f, 0.0f }, // instanceAreaCenter
@@ -499,6 +513,8 @@ bool GraphicsClass::Initialize(HINSTANCE hinstance, HWND hwnd, int screenWidth, 
 		spm.castsShadow = def.castsShadow;
 		spm.useFrustumCulling = def.useFrustumCulling;
 		spm.useInstancing = def.useInstancing;
+		spm.instanceAreaCenter = def.instanceAreaCenter;
+		spm.instanceAreaSize = def.instanceAreaSize;
 		m_ScenePBRModels.push_back(spm);
 	}
 	
@@ -630,7 +646,7 @@ void GraphicsClass::Shutdown()
 	{
 		m_LightModel->Shutdown(); 
 		delete m_LightModel; 
-		m_LightModel = 0; 
+		m_LightModel = 0;
 	}
 	// Release the D3D object.
 	if (m_D3D)
@@ -646,6 +662,9 @@ void GraphicsClass::Shutdown()
 
 bool GraphicsClass::Frame()
 {
+	LARGE_INTEGER cpuFrameStart;
+	QueryPerformanceCounter(&cpuFrameStart);
+	m_cpuFrameStartTicks = cpuFrameStart.QuadPart;
 	bool result;
 
 	// Update the system stats.
@@ -704,13 +723,19 @@ bool GraphicsClass::Frame()
 	// Light follows the sphere exactly
 	m_Light->SetPosition(m_SpherePos.x, m_SpherePos.y, m_SpherePos.z);
 	m_Light->SetLookAt(0.0f, 0.0f, 0.0f);
+	float lightLength = sqrtf(m_SpherePos.x * m_SpherePos.x + m_SpherePos.y * m_SpherePos.y + m_SpherePos.z * m_SpherePos.z);
+	m_Light->SetDirection(-m_SpherePos.x / lightLength, -m_SpherePos.y / lightLength, -m_SpherePos.z / lightLength);
 	m_Light->GenerateViewMatrix();
-	m_Light->GenerateOrthographicMatrix(-30.0f, 30.0f, SCREEN_NEAR, SCREEN_DEPTH);
+	m_Light->GenerateOrthographicMatrix(700.0f, 700.0f, 1.0f, 500.0f);
+	m_drawCalls = 0;
+	m_triangleCount = 0;
+	m_D3D->BeginGpuFrame();
 
 	// Pass 1: depth-only render from light POV
 	result = RenderDepthToTexture();
 	if (!result) 
 	{ 
+		m_D3D->EndGpuFrame();
 		return false; 
 	}
 
@@ -718,6 +743,7 @@ bool GraphicsClass::Frame()
 	result = Render();
 	if (!result) 
 	{ 
+		m_D3D->EndGpuFrame();
 		return false; 
 	}
 
@@ -784,36 +810,50 @@ bool GraphicsClass::UpdateFPS()
 {
 	static float elapsedTime = 0.0f;
 	static int frameCount = 0;
+	wchar_t statsString[192];
 
-	wchar_t fpsString[128];
-
-	float frameTime = m_Timer->GetTime();
-
-	elapsedTime += frameTime;
+	elapsedTime += m_Timer->GetTime();
 	frameCount++;
-
 	if (elapsedTime >= 1000.0f)
 	{
-		int fps = frameCount;
+		int fps = (int)((frameCount * 1000.0f) / elapsedTime);
+		float gpuFrameTimeMs = m_D3D->GetGpuFrameTimeMs();
+		if (gpuFrameTimeMs >= 0.0f)
+		{
+			swprintf_s(statsString, 192,
+				L"Engine | FPS: %d | CPU: %.2f ms | GPU: %.2f ms | Draws: %llu | Tris: %llu",
+				fps, m_cpuFrameTimeMs, gpuFrameTimeMs, m_drawCalls, m_triangleCount);
+		}
+		else
+		{
+			swprintf_s(statsString, 192,
+				L"Engine | FPS: %d | CPU: %.2f ms | GPU: n/a | Draws: %llu | Tris: %llu",
+				fps, m_cpuFrameTimeMs, m_drawCalls, m_triangleCount);
+		}
 
-		swprintf_s(
-			fpsString,
-			128,
-			L"Engine - FPS: %d | Rendered: %d",
-			fps,
-			m_renderCount
-		);
-
-		SetWindowText(m_hwnd, fpsString);
-
+		SetWindowText(m_hwnd, statsString);
 		frameCount = 0;
 		elapsedTime = 0.0f;
 	}
 
 	return true;
-
 }
 
+void GraphicsClass::RecordDraw(unsigned int indexCount, unsigned int instanceCount)
+{
+	m_drawCalls++;
+	m_triangleCount += (unsigned long long)(indexCount / 3) * instanceCount;
+}
+
+void GraphicsClass::RecordCpuFrameTime()
+{
+	LARGE_INTEGER cpuFrameEnd;
+	QueryPerformanceCounter(&cpuFrameEnd);
+	if (m_cpuFrequency > 0)
+	{
+		m_cpuFrameTimeMs = (float)((double)(cpuFrameEnd.QuadPart - m_cpuFrameStartTicks) * 1000.0 / (double)m_cpuFrequency);
+	}
+}
 bool GraphicsClass::RenderDepthToTexture()
 {
 	XMMATRIX lightViewMatrix, lightProjectionMatrix;
@@ -828,7 +868,7 @@ bool GraphicsClass::RenderDepthToTexture()
 
 	// Redirect rendering to the shadow map texture.
 	m_ShadowMap->SetRenderTarget(m_D3D->GetDeviceContext());
-	m_ShadowMap->ClearRenderTarget(m_D3D->GetDeviceContext(), 0.0f, 0.0f, 0.0f, 1.0f);
+	m_ShadowMap->ClearRenderTarget(m_D3D->GetDeviceContext(), 1.0f, 1.0f, 1.0f, 1.0f);
 
 	m_Light->GetViewMatrix(lightViewMatrix);
 	m_Light->GetProjectionMatrix(lightProjectionMatrix);
@@ -853,6 +893,7 @@ bool GraphicsClass::RenderDepthToTexture()
 		result = m_ShaderManager->RenderDepthShader(m_D3D->GetDeviceContext(),
 			sm.model->GetIndexCount(), worldMatrix, lightViewMatrix, lightProjectionMatrix);
 		if (!result) { return false; }
+		RecordDraw(sm.model->GetIndexCount(), 1);
 	}
 
 	for (auto& spm : m_ScenePBRModels)
@@ -902,6 +943,7 @@ bool GraphicsClass::RenderDepthToTexture()
 		{
 			return false;
 		}
+		RecordDraw(spm.model->GetIndexCount(), spm.useInstancing ? (unsigned int)spm.model->GetInstanceCount() : 1);
 	}
 
 	// Restore the back buffer as the render target.
@@ -965,6 +1007,7 @@ bool GraphicsClass::Render()
 	{
 		return false;
 	}
+	RecordDraw(m_Skybox->GetIndexCount(), 1);
 
 	m_D3D->EnableDepth();
 
@@ -1035,6 +1078,7 @@ bool GraphicsClass::Render()
 		{ 
 			return false; 
 		}
+		RecordDraw(sm.model->GetIndexCount(), sm.shaderType == ShaderType::Shadow ? 1 : (unsigned int)sm.model->GetInstanceCount());
 
 		m_renderCount++;
 	}
@@ -1074,18 +1118,28 @@ bool GraphicsClass::Render()
 	// Render all PBR models.
 	for (auto& spm : m_ScenePBRModels)
 	{
-		// Cull models outside the frustum.
-		float cullRadius = max(max(spm.scale.x, spm.scale.y), spm.scale.z) * 2.0f;
+		// Use imported bounds and include the complete placement area for instanced groups.
+		float maxScale = max(max(fabsf(spm.scale.x), fabsf(spm.scale.y)), fabsf(spm.scale.z));
+		float cullRadius = spm.model->GetBoundingRadius() * maxScale;
+		XMFLOAT3 cullCenter = spm.position;
+		if (spm.useInstancing)
+		{
+			cullCenter.x += spm.instanceAreaCenter.x * spm.scale.x;
+			cullCenter.y += spm.instanceAreaCenter.y * spm.scale.y;
+			cullCenter.z += spm.instanceAreaCenter.z * spm.scale.z;
+			float halfWidth = spm.instanceAreaSize.x * 0.5f * maxScale;
+			float halfDepth = spm.instanceAreaSize.y * 0.5f * maxScale;
+			cullRadius += sqrtf(halfWidth * halfWidth + halfDepth * halfDepth);
+		}
 
 		if (spm.useFrustumCulling)
 		{
 			bool visible = m_Frustum->CheckSphere(
-				spm.position.x,
-				spm.position.y,
-				spm.position.z,
+				cullCenter.x,
+				cullCenter.y,
+				cullCenter.z,
 				cullRadius
 			);
-
 			if (!visible)
 			{
 				continue;
@@ -1125,7 +1179,7 @@ bool GraphicsClass::Render()
 				m_ShadowMap->GetShaderResourceView(),
 				lightViewMatrix,
 				lightProjectionMatrix,
-				m_Light->GetDirection(),
+				m_Light->GetPosition(),
 				m_Light->GetDiffuseColor(),
 				m_Camera->GetPosition(),
 				m_pbrDebugMode
@@ -1135,6 +1189,7 @@ bool GraphicsClass::Render()
 			{
 				return false;
 			}
+			RecordDraw(spm.model->GetIndexCount(), (unsigned int)spm.model->GetInstanceCount());
 
 			m_renderCount += spm.model->GetInstanceCount();
 		}
@@ -1154,7 +1209,7 @@ bool GraphicsClass::Render()
 				m_ShadowMap->GetShaderResourceView(),
 				lightViewMatrix,
 				lightProjectionMatrix,
-				m_Light->GetDirection(),
+				m_Light->GetPosition(),
 				m_Light->GetDiffuseColor(),
 				m_Camera->GetPosition(),
 				m_pbrDebugMode
@@ -1164,6 +1219,7 @@ bool GraphicsClass::Render()
 			{
 				return false;
 			}
+			RecordDraw(spm.model->GetIndexCount(), 1);
 
 			m_renderCount++;
 		}
@@ -1193,6 +1249,10 @@ bool GraphicsClass::Render()
 	{
 		return false;
 	}
+	RecordDraw(m_LightModel->GetIndexCount(), (unsigned int)m_LightModel->GetInstanceCount());
+
+	m_D3D->EndGpuFrame();
+	RecordCpuFrameTime();
 
 	// Present the rendered scene to the screen.
 	m_D3D->EndScene();
